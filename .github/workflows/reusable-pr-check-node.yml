@@ -78,6 +78,26 @@ on:
         required: false
         type: boolean
         default: false
+      trivy-version:
+        description: 'Versión de Trivy (de GitHub Releases, linux x86_64). Cambiarla exige cambiar trivy-sha256.'
+        required: false
+        type: string
+        default: '0.76.2'
+      trivy-sha256:
+        description: 'sha256 de trivy_<trivy-version>_Linux-64bit.tar.gz (sale de checksums.txt del release). Se verifica con sha256sum -c.'
+        required: false
+        type: string
+        default: 'bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf'
+      trivy-blocking:
+        description: 'true = el job falla si Trivy encuentra vulnerabilidades con fix o secretos de trivy-fail-severity (política de Trycore: Trivy es gate de PR). false (default actual) = solo ::warning::; pendiente de decisión del equipo.'
+        required: false
+        type: boolean
+        default: false
+      trivy-fail-severity:
+        description: 'Severidades que cuentan para el gate de Trivy, separadas por coma.'
+        required: false
+        type: string
+        default: 'CRITICAL,HIGH'
     secrets:
       SONAR_TOKEN:
         required: true
@@ -374,10 +394,15 @@ jobs:
         id: artifact
         run: echo "key=$(echo '${{ inputs.sonar-project-key }}' | tr ':' '-')" >> "$GITHUB_OUTPUT"
 
+      - name: Instalar Trivy (versión fijada, sha256 verificado)
+        uses: trycore-co/.github/.github/actions/instalar-trivy@main
+        with:
+          version: ${{ inputs.trivy-version }}
+          sha256: ${{ inputs.trivy-sha256 }}
+
       - name: Trivy — instalar e inventariar vulnerabilidades (JSON único)
         working-directory: ${{ inputs.service-dir }}
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
           # Un scan JSON captura vulnerabilidades (--ignore-unfixed) Y secretos en el mismo paso
           trivy fs . \
             --scanners vuln,secret \
@@ -434,7 +459,7 @@ jobs:
           if [ "$CRITICAL" = "0" ] && [ "$HIGH" = "0" ]; then
             SCA_STATUS="✅ Sin vulnerabilidades CRITICAL/HIGH"
           else
-            SCA_STATUS="⚠️ Vulnerabilidades encontradas (modo informativo)"
+            SCA_STATUS="⚠️ Vulnerabilidades encontradas (ver Trivy — gate)"
           fi
           if [ "$SECRETS_CRITICAL" = "0" ] && [ "$SECRETS_HIGH" = "0" ]; then
             SECRETS_STATUS="✅ Sin secretos expuestos"
@@ -450,7 +475,7 @@ jobs:
             echo "| 🟠 High | $HIGH |"
             echo "| 🟡 Medium | $MEDIUM |"
             echo ""
-            echo "> Solo aplica a dependencias con fix disponible. Modo informativo — no bloquea el pipeline."
+            echo "> Solo aplica a dependencias con fix disponible. Si bloquea o no lo decide trivy-blocking (paso Trivy — gate)."
             echo ""
             echo "## 🔐 Secretos — Trivy — $SECRETS_STATUS"
             echo ""
@@ -513,6 +538,13 @@ jobs:
             --skip-dirs '.git,node_modules,dist' \
             --format sarif \
             --output trivy-results.sarif 2>/dev/null || true
+
+      - name: Trivy — gate de PR
+        uses: trycore-co/.github/.github/actions/trivy-gate@main
+        with:
+          working-directory: ${{ inputs.service-dir }}
+          blocking: ${{ inputs.trivy-blocking }}
+          fail-severity: ${{ inputs.trivy-fail-severity }}
 
       - uses: actions/upload-artifact@v4
         # La cuota de artefactos es de toda la organizacion: si se agota, no debe tumbar el job.

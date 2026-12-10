@@ -1,0 +1,42 @@
+name: Instalar Trivy (versión fijada, sha256 verificado)
+description: >
+  Descarga Trivy de GitHub Releases a un directorio temporal, verifica el sha256 con `sha256sum -c`
+  (sin ejecutar el script de instalación remoto), extrae el binario y lo añade al PATH del job.
+  Solo linux x86_64.
+
+inputs:
+  version:
+    description: 'Versión de Trivy sin la "v" (ej. 0.76.2).'
+    required: false
+    default: '0.76.2'
+  sha256:
+    description: 'sha256 de trivy_<version>_Linux-64bit.tar.gz. Al cambiar version hay que cambiarlo también (sale de trivy_<version>_checksums.txt del release).'
+    required: false
+    default: 'bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf'
+
+runs:
+  using: composite
+  steps:
+    - name: Instalar Trivy ${{ inputs.version }}
+      shell: bash
+      env:
+        TRIVY_VERSION: ${{ inputs.version }}
+        TRIVY_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
+          echo "::error::instalar-trivy solo soporta Linux x86_64 (este runner: $(uname -s)-$(uname -m))"; exit 1
+        fi
+        if ! printf '%s' "$TRIVY_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+          echo "::error::trivy-sha256 debe ser un sha256 en hexadecimal minúscula (64 caracteres)"; exit 1
+        fi
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "$tmp"' EXIT
+        curl -sfL --retry 3 -o "$tmp/trivy.tgz" \
+          "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        echo "${TRIVY_SHA256}  $tmp/trivy.tgz" | sha256sum -c -
+        bin="$RUNNER_TEMP/trivy-bin"
+        mkdir -p "$bin"
+        tar -xzf "$tmp/trivy.tgz" -C "$bin" trivy
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/trivy" --version | head -1

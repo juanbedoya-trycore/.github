@@ -14,7 +14,7 @@ Cada vez que se abre un Pull Request, el pipeline ejecuta automáticamente tres 
 |---|---|---|---|
 | Unit Tests | pytest + JUnit | Tests pasando / fallando | Sí, si `has-tests: true` |
 | Calidad de código | SonarQube | Cobertura ≥ 80%, bugs, vulnerabilidades, duplicaciones | Sí, si Quality Gate falla |
-| Vulnerabilidades en dependencias | Trivy | CVEs CRITICAL/HIGH/MEDIUM con fix disponible | No — solo informativo |
+| Vulnerabilidades en dependencias | Trivy | CVEs CRITICAL/HIGH/MEDIUM con fix disponible | Con `trivy-blocking: true` sí; por defecto solo informativo (`::warning::`) |
 
 El resultado visible en el PR se ve así:
 
@@ -704,6 +704,19 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       private-deps-token: ${{ secrets.TOKEN_LECTURA_DEPS }}
 ```
+
+### Trivy y herramientas descargadas
+
+| Input | Default | Reusables | Para qué |
+|---|---|---|---|
+| `trivy-version` | `0.76.2` | Node, Angular, Maven, Python | Versión de Trivy (GitHub Releases, linux x86_64) |
+| `trivy-sha256` | `bc0fc726…89fdbf` (el de `trivy_0.76.2_Linux-64bit.tar.gz`) | idem | Se verifica con `sha256sum -c` antes de extraer. Al cambiar `trivy-version` hay que cambiarlo también |
+| `trivy-blocking` | `false` | idem | `true`: el job falla con vulnerabilidades con fix (`--ignore-unfixed`) o secretos de `trivy-fail-severity`. `false`: solo `::warning::` |
+| `trivy-fail-severity` | `CRITICAL,HIGH` | idem | Severidades que cuentan para el gate |
+
+La política de Trycore dice que Trivy es gate de PR; el default sigue siendo informativo para no romper a los consumidores actuales. Los proyectos que ya estén limpios deben poner `trivy-blocking: true`. Los reusables instalan Trivy con la acción `trycore-co/.github/.github/actions/instalar-trivy@main` (descarga a un directorio temporal, `sha256sum -c`, binario en `$RUNNER_TEMP`; sin ejecutar el script de instalación remoto) y aplican el gate con `.../actions/trivy-gate@main`. Ambas se pueden usar desde un workflow propio.
+
+El análisis de Sonar usa `sonarsource/sonarqube-scan-action@master`, que descarga el escáner por su cuenta: la versión de esa acción no está fijada (pendiente).
 
 ---
 

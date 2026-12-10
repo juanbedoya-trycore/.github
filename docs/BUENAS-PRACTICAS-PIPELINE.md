@@ -295,6 +295,8 @@ El job `sca-trivy` instala trivy manualmente y lo ejecuta **dos veces**: una par
 
 > **Nota para repos org trycore-co:** los reusable workflows ya incluyen este patrón. No copiar este bloque directamente — usar el wrapper de §16.4.
 
+> **Instalación de Trivy:** nunca ejecutar el script de instalación remoto de la rama `main`. Los bloques de esta guía descargan una versión fijada a un directorio temporal y verifican su sha256 con `sha256sum -c`. Para actualizar: cambiar versión y sha256 a la vez (el hash sale de `trivy_<versión>_checksums.txt` del release). Los reusables lo exponen como `trivy-version` y `trivy-sha256`.
+
 ```yaml
   sca-trivy:
     name: SCA — Trivy
@@ -314,7 +316,10 @@ El job `sca-trivy` instala trivy manualmente y lo ejecuta **dos veces**: una par
 
       - name: Trivy — instalar e inventariar vulnerabilidades (JSON único)
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           # Un solo scan JSON — extrae conteos de los 3 niveles sin correr trivy 4 veces
           trivy fs . \
             --severity CRITICAL,HIGH,MEDIUM \
@@ -631,7 +636,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trivy — escanear y guardar tabla
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           trivy fs . --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --skip-dirs '.git,.mvn,target' --format table --output trivy-table.txt 2>/dev/null || true
           CRITICAL=$(trivy fs . --severity CRITICAL --ignore-unfixed --skip-dirs '.git,.mvn,target' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
           HIGH=$(trivy fs . --severity HIGH --ignore-unfixed --skip-dirs '.git,.mvn,target' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
@@ -834,7 +842,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trivy — escanear y guardar tabla
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           trivy fs . --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --skip-dirs '.git,__pycache__,venv,.venv' --format table --output trivy-table.txt 2>/dev/null || true
           CRITICAL=$(trivy fs . --severity CRITICAL --ignore-unfixed --skip-dirs '.git,__pycache__,venv,.venv' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
           HIGH=$(trivy fs . --severity HIGH --ignore-unfixed --skip-dirs '.git,__pycache__,venv,.venv' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
@@ -1053,7 +1064,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trivy — escanear y guardar tabla
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           trivy fs . --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format table --output trivy-table.txt 2>/dev/null || true
           CRITICAL=$(trivy fs . --severity CRITICAL --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
           HIGH=$(trivy fs . --severity HIGH --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
@@ -1271,7 +1285,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trivy — escanear y guardar tabla
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           trivy fs . --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format table --output trivy-table.txt 2>/dev/null || true
           CRITICAL=$(trivy fs . --severity CRITICAL --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
           HIGH=$(trivy fs . --severity HIGH --ignore-unfixed --skip-dirs '.git,node_modules,dist' --format json 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(len(r.get('Vulnerabilities') or []) for r in d.get('Results',[])))" 2>/dev/null || echo "0")
@@ -1404,6 +1421,8 @@ El Quality Gate **Trycore (Default)** tiene condiciones en dos capas (configurac
 | Angular | `.git,node_modules,dist` |
 
 ### 9.2 Modo informativo vs bloqueante
+
+La política de Trycore es que Trivy **bloquee el PR** con vulnerabilidades CRITICAL/HIGH con fix disponible. Los reusables traen `trivy-blocking` (default `false` por compatibilidad: emite `::warning::` y no falla) y `trivy-fail-severity` (default `CRITICAL,HIGH`). Un proyecto que ya está limpio debe poner `trivy-blocking: true`; cambiar el default de los reusables es una decisión pendiente del equipo.
 
 Durante la fase inicial de un proyecto, usar modo informativo (no bloquea el merge). Cuando las vulnerabilidades CRITICAL estén resueltas, activar modo bloqueante:
 
@@ -2396,7 +2415,10 @@ jobs:
       - name: Trivy — escanear y guardar tabla
         if: always()
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
 
           trivy fs . \
             --severity CRITICAL,HIGH,MEDIUM \
@@ -2772,7 +2794,10 @@ jobs:
       - name: Trivy — escanear y guardar tabla
         if: always()
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
 
           trivy fs . \
             --severity CRITICAL,HIGH,MEDIUM \
@@ -3671,7 +3696,10 @@ jobs:
       - name: Trivy — escanear y guardar tabla
         if: always()
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          tmp="$(mktemp -d)"
+          curl -sfL -o "$tmp/trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tmp/trivy.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf "$tmp/trivy.tgz" -C "$HOME/bin" trivy && export PATH="$HOME/bin:$PATH"
           trivy fs . \
             --severity CRITICAL,HIGH,MEDIUM \
             --ignore-unfixed \
