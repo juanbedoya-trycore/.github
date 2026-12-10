@@ -43,6 +43,16 @@ on:
         required: false
         type: string
         default: 'src/main.tsx,src/App.tsx'
+      sonar-test-exclusions:
+        description: 'Globs de ficheros de test (separados por coma, sin llaves {a,b}: Sonar no las acepta). Se SUMAN a coverage-exclusions y alimentan sonar.cpd.exclusions: los tests inflan la duplicación y tumban el gate (> 3 %).'
+        required: false
+        type: string
+        default: '**/*.test.ts,**/*.test.tsx,**/__tests__/**,src/test/**,tests/**'
+      sonar-js-maxspace:
+        description: 'MB de memoria para el analizador JS/TS de Sonar (sonar.javascript.node.maxspace). Con el valor por defecto de Sonar (2240) algunos proyectos abortan el escaneo.'
+        required: false
+        type: number
+        default: 4096
       timeout-minutes:
         description: 'Minutos maximos del job de build, tests y SonarQube (default 30). Subirlo solo si la suite lo necesita.'
         required: false
@@ -158,10 +168,12 @@ jobs:
             -Dsonar.projectKey=${{ inputs.sonar-project-key }}
             -Dsonar.projectName="${{ inputs.sonar-project-name }}"
             -Dsonar.sources=src
-            -Dsonar.exclusions=src/test/**,**/*.test.{ts,tsx}
+            -Dsonar.exclusions=src/test/**,**/*.test.ts,**/*.test.tsx
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
+            -Dsonar.javascript.node.maxspace=${{ inputs.sonar-js-maxspace }}
             -Dsonar.qualitygate.wait=false
-            -Dsonar.coverage.exclusions=${{ inputs.coverage-exclusions }}
+            -Dsonar.coverage.exclusions=${{ inputs.coverage-exclusions }},${{ inputs.sonar-test-exclusions }}
+            -Dsonar.cpd.exclusions=${{ inputs.sonar-test-exclusions }}
 
       - name: Resumen SonarQube en Actions
         if: always()

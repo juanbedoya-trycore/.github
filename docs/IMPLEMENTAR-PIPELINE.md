@@ -593,6 +593,34 @@ En GitHub → Settings → Branches → Branch protection rules → `develop` y 
 
 ---
 
+## Caso 7 — Ajustes por proyecto de los reusables (Sonar, Python, Trivy, servicios)
+
+Los reusables se llaman con `@main`: todo input nuevo tiene un default que mantiene el comportamiento anterior. Esta sección lista los inputs y cómo usarlos.
+
+### Sonar en Node y Angular
+
+| Input | Default | Reusables | Para qué |
+|---|---|---|---|
+| `sonar-js-maxspace` | `4096` | Node, Angular | `-Dsonar.javascript.node.maxspace` (MB). Con los 2240 MB por defecto de Sonar, algún proyecto abortaba el escaneo. |
+| `sonar-test-exclusions` | Node: `**/*.test.ts,**/*.test.tsx,**/__tests__/**,src/test/**,tests/**` · Angular: `**/*.spec.ts,**/*.test.ts,**/__tests__/**,src/test/**,tests/**` | Node, Angular | Globs de tests. Se **suman** a `coverage-exclusions` (Node) y alimentan `sonar.cpd.exclusions`: los tests llegaron a ser el 91 % de las líneas duplicadas y tumbaban el gate (> 3 %). |
+
+Sonar no acepta llaves `{a,b}` en los globs: separar con comas (`**/*.test.ts,**/*.test.tsx`).
+
+**Ignorar reglas por proyecto.** Lo que es particular de un proyecto (una regla que no aplica a un fichero concreto) no se resuelve tocando el reusable. Se declara con `sonar.issue.ignore.multicriteria` en el `sonar-project.properties` de la raíz del servicio (`service-dir`), que Sonar lee junto con los `-D` del reusable:
+
+```properties
+# Ejemplo: Tailwind v4 usa at-rules que css:S4662 marca como desconocidas
+sonar.issue.ignore.multicriteria=tw4,tst1
+sonar.issue.ignore.multicriteria.tw4.ruleKey=css:S4662
+sonar.issue.ignore.multicriteria.tw4.resourceKey=src/app/globals.css
+sonar.issue.ignore.multicriteria.tst1.ruleKey=*
+sonar.issue.ignore.multicriteria.tst1.resourceKey=**/__tests__/**
+```
+
+Los reusables no tienen un input para esto: una propiedad `-D` pasada por el reusable pisa al fichero, así que no se duplica nada. Si un proyecto no tiene `sonar-project.properties`, crearlo solo con estas líneas. Cualquier propiedad de Sonar que no sea de las anteriores se pasa igual, por fichero.
+
+---
+
 ## Referencia
 
 - [Guía completa de Buenas Prácticas CI/CD](BUENAS-PRACTICAS-PIPELINE.md) — referencia técnica detallada
