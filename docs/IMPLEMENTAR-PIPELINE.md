@@ -619,6 +619,15 @@ sonar.issue.ignore.multicriteria.tst1.resourceKey=**/__tests__/**
 
 Los reusables no tienen un input para esto: una propiedad `-D` pasada por el reusable pisa al fichero, así que no se duplica nada. Si un proyecto no tiene `sonar-project.properties`, crearlo solo con estas líneas. Cualquier propiedad de Sonar que no sea de las anteriores se pasa igual, por fichero.
 
+### Sonar Community (sin análisis de rama/PR) — `sonar-edition`
+
+| Input | Default | Reusable | Para qué |
+|---|---|---|---|
+| `sonar-edition` | `developer` | Node | `developer`: como hasta ahora. `community`: en PR no se sube análisis a Sonar y el job exige la cobertura sobre el lcov; en push a la rama por defecto se analiza y el Quality Gate bloquea. Cualquier otro valor falla el job. |
+| `coverage-threshold` | `80` | Node | Cobertura mínima (%) del gate del job en modo `community`. Ignorado con `developer`. |
+
+Salida de los flags TEMPORAL: en el wrapper, quitar `sonar-quality-gate-continue-on-error: true` y poner `sonar-edition: community`; corregir tests y tipos y quitar `tests-continue-on-error` y `type-check-continue-on-error`. Los tres flags siguen aceptándose, pero emiten `::warning::` mientras estén a `true`. La razón y los límites están en [§16.6.3](BUENAS-PRACTICAS-PIPELINE.md#1663-regla--quality-gate-continue-on-error-nunca-en-el-reusable).
+
 ---
 
 ## Referencia

@@ -24,20 +24,30 @@ on:
         type: boolean
         default: true
       tests-continue-on-error:
-        description: 'TEMPORAL: true cuando hay tests rotos siendo corregidos'
+        description: 'TEMPORAL: true cuando hay tests rotos siendo corregidos. Obsoleto: contradice la política de calidad; emite ::warning:: cuando está a true.'
         required: false
         type: boolean
         default: false
       type-check-continue-on-error:
-        description: 'TEMPORAL: true cuando hay errores de tipos siendo corregidos'
+        description: 'TEMPORAL: true cuando hay errores de tipos siendo corregidos. Obsoleto: contradice la política de calidad; emite ::warning:: cuando está a true.'
         required: false
         type: boolean
         default: false
       sonar-quality-gate-continue-on-error:
-        description: 'TEMPORAL: true si SonarQube Community Edition no soporta branch/PR analysis para este proyecto — sin eso, escaneos concurrentes sobre el mismo project key se cancelan entre sí (CE task queda CANCELLED) y el paso Quality Gate revienta el job por una cancelación de infraestructura, no por una falla de calidad real.'
+        description: 'OBSOLETO (usar sonar-edition: community). Emite ::warning:: cuando está a true. TEMPORAL: true si SonarQube Community Edition no soporta branch/PR analysis para este proyecto — sin eso, escaneos concurrentes sobre el mismo project key se cancelan entre sí (CE task queda CANCELLED) y el paso Quality Gate revienta el job por una cancelación de infraestructura, no por una falla de calidad real.'
         required: false
         type: boolean
         default: false
+      sonar-edition:
+        description: 'developer (default): análisis de rama/PR en Sonar, el Quality Gate decide. community: SonarQube Community, sin análisis de rama/PR. En PR no se sube nada a Sonar (pisaría la rama principal) y la cobertura se comprueba en el job contra coverage-threshold; en push a la rama por defecto se analiza y el Quality Gate bloquea. Sustituye a los flags *-continue-on-error TEMPORAL.'
+        required: false
+        type: string
+        default: 'developer'
+      coverage-threshold:
+        description: 'Cobertura mínima (%) que se exige en el propio job cuando sonar-edition=community. Con developer lo decide el Quality Gate de Sonar.'
+        required: false
+        type: number
+        default: 80
       coverage-exclusions:
         description: 'Patrones Sonar para excluir de cobertura (lcov)'
         required: false
@@ -104,6 +114,33 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Modo Sonar y flags temporales
+        id: mode
+        env:
+          EDITION: ${{ inputs.sonar-edition }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TESTS_COE: ${{ inputs.tests-continue-on-error }}
+          TYPES_COE: ${{ inputs.type-check-continue-on-error }}
+          QG_COE: ${{ inputs.sonar-quality-gate-continue-on-error }}
+        run: |
+          case "$EDITION" in
+            developer|community) ;;
+            *) echo "::error::sonar-edition debe ser 'developer' o 'community' (recibido: '$EDITION')"; exit 1 ;;
+          esac
+          SONAR=true
+          if [ "$EDITION" = "community" ]; then
+            # Community no tiene análisis de rama/PR: solo la rama por defecto toca el proyecto de Sonar.
+            if [ "$EVENT_NAME" = "pull_request" ] || [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then SONAR=false; fi
+          fi
+          echo "sonar=$SONAR" >> "$GITHUB_OUTPUT"
+          echo "Sonar edition=$EDITION, análisis en Sonar en este evento: $SONAR"
+          [ "$TESTS_COE" = "true" ] && echo "::warning title=tests-continue-on-error obsoleto::Los tests rotos no bloquean el job. Corregir los tests y quitar el flag."
+          [ "$TYPES_COE" = "true" ] && echo "::warning title=type-check-continue-on-error obsoleto::Los errores de tipos no bloquean el job. Corregirlos y quitar el flag."
+          [ "$QG_COE" = "true" ] && echo "::warning title=sonar-quality-gate-continue-on-error obsoleto::El Quality Gate no bloquea. Si el motivo es SonarQube Community, usar sonar-edition: community."
+          exit 0
+
       - name: Sanitizar project key y variables de Sonar
         id: artifact
         run: |
@@ -156,8 +193,68 @@ jobs:
           fail_on_failure: false
           annotate_only: ${{ inputs.tests-continue-on-error }}
 
+      - name: Gate de cobertura (sonar-edition community)
+        if: ${{ !cancelled() && inputs.sonar-edition == 'community' && inputs.has-tests }}
+        working-directory: ${{ inputs.service-dir }}
+        env:
+          THRESHOLD: ${{ inputs.coverage-threshold }}
+          EXCLUSIONS: ${{ inputs.coverage-exclusions }},${{ inputs.sonar-test-exclusions }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          def glob_to_re(g):
+              out, i = '', 0
+              while i < len(g):
+                  if g.startswith('**/', i):
+                      out += '(?:.*/)?'; i += 3
+                  elif g.startswith('**', i):
+                      out += '.*'; i += 2
+                  elif g[i] == '*':
+                      out += '[^/]*'; i += 1
+                  elif g[i] == '?':
+                      out += '[^/]'; i += 1
+                  else:
+                      out += re.escape(g[i]); i += 1
+              return re.compile('^' + out + '$')
+
+          excl = [glob_to_re(g.strip()) for g in os.environ['EXCLUSIONS'].split(',') if g.strip()]
+          threshold = float(os.environ['THRESHOLD'])
+          path = 'coverage/lcov.info'
+          if not os.path.isfile(path):
+              print(f'::error::No existe {path}: sin informe de cobertura no se puede comprobar el umbral de {threshold:g} %')
+              sys.exit(1)
+          root = os.getcwd() + os.sep
+          lf = lh = 0
+          sf = None
+          for line in open(path, encoding='utf-8'):
+              line = line.strip()
+              if line.startswith('SF:'):
+                  sf = line[3:]
+                  if sf.startswith(root):
+                      sf = sf[len(root):]
+                  if sf.startswith('./'):
+                      sf = sf[2:]
+                  skip = any(r.match(sf) for r in excl)
+              elif line.startswith('LF:') and sf is not None and not skip:
+                  lf += int(line[3:])
+              elif line.startswith('LH:') and sf is not None and not skip:
+                  lh += int(line[3:])
+          if lf == 0:
+              print('::error::El lcov no tiene líneas medibles tras aplicar las exclusiones')
+              sys.exit(1)
+          cov = 100.0 * lh / lf
+          ok = cov >= threshold
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(f"## 📏 Cobertura (gate del job, Sonar Community)\n\n| Cobertura | Umbral | Estado |\n|---|---|---|\n| {cov:.2f} % ({lh}/{lf} líneas) | ≥ {threshold:g} % | {'✅' if ok else '❌'} |\n\n")
+          if not ok:
+              print(f'::error::Cobertura {cov:.2f} % por debajo del umbral de {threshold:g} %')
+              sys.exit(1)
+          print(f'Cobertura {cov:.2f} % (umbral {threshold:g} %)')
+          PY
+
       - name: SonarQube Scan
-        if: always()
+        if: ${{ always() && steps.mode.outputs.sonar == 'true' }}
         uses: sonarsource/sonarqube-scan-action@master
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -176,7 +273,7 @@ jobs:
             -Dsonar.cpd.exclusions=${{ inputs.sonar-test-exclusions }}
 
       - name: Resumen SonarQube en Actions
-        if: always()
+        if: ${{ always() && steps.mode.outputs.sonar == 'true' }}
         working-directory: ${{ inputs.service-dir }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -247,7 +344,7 @@ jobs:
       # accion compuesta no evitaba que el job fallara (nov-2026, Oriuno). El resultado del gate sigue en el
       # resumen de SonarQube de arriba.
       - name: Quality Gate
-        if: ${{ !inputs.sonar-quality-gate-continue-on-error }}
+        if: ${{ steps.mode.outputs.sonar == 'true' && !inputs.sonar-quality-gate-continue-on-error }}
         uses: sonarsource/sonarqube-quality-gate-action@master
         timeout-minutes: 5
         env:
@@ -257,7 +354,7 @@ jobs:
           scanMetadataReportFile: ${{ inputs.service-dir }}/.scannerwork/report-task.txt
 
       - name: Quality Gate (no bloqueante)
-        if: ${{ inputs.sonar-quality-gate-continue-on-error }}
+        if: ${{ steps.mode.outputs.sonar == 'true' && inputs.sonar-quality-gate-continue-on-error }}
         run: echo "::warning title=Quality Gate no bloqueante::sonar-quality-gate-continue-on-error=true en este repo. El resultado del gate esta en el resumen de SonarQube y no bloquea el job."
 
   # ── 2. SCA: Trivy ───────────────────────────────────────────────────────────

@@ -3051,6 +3051,22 @@ jobs:
       # Si el QG está fallando, ajustar los umbrales en SonarQube
 ```
 
+**Salir de los flags TEMPORAL (`sonar-quality-gate-continue-on-error`, `tests-continue-on-error`, `type-check-continue-on-error`)**
+
+Los tres inputs siguen existiendo por compatibilidad, pero cada uno emite un `::warning::` mientras esté a `true`. Un wrapper que los lleva a `true` está fuera de la política (cobertura ≥ 80 % por Quality Gate, gates que bloquean). Cómo quitar cada uno:
+
+| Flag | Causa habitual | Salida |
+|---|---|---|
+| `sonar-quality-gate-continue-on-error` | SonarQube Community: sin análisis de rama/PR, los escaneos concurrentes del mismo project key se cancelan | `sonar-edition: community` en el reusable Node (ver abajo) y quitar el flag |
+| `tests-continue-on-error` | Tests rotos | Corregirlos o borrarlos y quitar el flag; abrir ticket con fecha |
+| `type-check-continue-on-error` | Errores de `tsc` | Corregirlos y quitar el flag |
+
+`sonar-edition: community` (reusable Node; default `developer` = comportamiento anterior):
+
+- **PR:** no se sube análisis a Sonar (en Community pisaría la rama principal). El job comprueba la cobertura sobre `coverage/lcov.info` aplicando `coverage-exclusions` + `sonar-test-exclusions` y falla si queda por debajo de `coverage-threshold` (default `80`).
+- **Push a la rama por defecto:** se analiza en Sonar y el Quality Gate bloquea, sin `continue-on-error`.
+- Límite conocido: el umbral de PR es sobre la cobertura **total** del lcov, no sobre el código nuevo, y no incluye duplicaciones, bugs ni vulnerabilidades: esas reglas solo se evalúan tras el merge. *Necesita decisión del equipo* (ver informe del cambio) antes de generalizarlo a los demás stacks.
+
 **Por qué esto importa:** §8.4 describe `continue-on-error: true` como medida **TEMPORAL** en workflows de proyecto. Esa temporalidad desaparece si se fija en el reusable — se convierte en permanente para toda la org sin que nadie lo note.
 
 **Señal de alerta:** si al revisar o escribir un reusable workflow ves `continue-on-error: true` en el step de Quality Gate, es un error — retíralo siempre, sin excepción.
