@@ -34,10 +34,10 @@ on:
         type: boolean
         default: false
       sonar-test-exclusions:
-        description: 'Globs de ficheros de test (separados por coma, sin llaves {a,b}: Sonar no las acepta). Se excluyen de cobertura y de sonar.cpd.exclusions: los tests inflan la duplicación y tumban el gate (> 3 %).'
+        description: 'Opt-in. Globs de ficheros de test (separados por coma, sin llaves {a,b}: Sonar no las acepta) que se pasan como sonar.coverage.exclusions y sonar.cpd.exclusions (los tests inflan la duplicación y tumban el gate > 3 %). Vacío (default) = no se añade ningún -D de exclusiones, como antes.'
         required: false
         type: string
-        default: '**/*.spec.ts,**/*.test.ts,**/__tests__/**,src/test/**,tests/**'
+        default: ''
       sonar-js-maxspace:
         description: 'MB de memoria para el analizador JS/TS de Sonar (sonar.javascript.node.maxspace). Con el valor por defecto de Sonar (2240) algunos proyectos abortan el escaneo.'
         required: false
@@ -190,8 +190,7 @@ jobs:
             -Dsonar.javascript.lcov.reportPaths=coverage/${{ inputs.sonar-project-key }}/lcov.info,coverage/lcov.info
             -Dsonar.javascript.node.maxspace=${{ inputs.sonar-js-maxspace }}
             -Dsonar.qualitygate.wait=false
-            -Dsonar.coverage.exclusions=${{ inputs.sonar-test-exclusions }}
-            -Dsonar.cpd.exclusions=${{ inputs.sonar-test-exclusions }}
+            ${{ inputs.sonar-test-exclusions != '' && format('-Dsonar.coverage.exclusions={0} -Dsonar.cpd.exclusions={0}', inputs.sonar-test-exclusions) || '' }}
 
       - name: Resumen SonarQube en Actions
         if: always()
@@ -288,6 +287,7 @@ jobs:
         working-directory: ${{ inputs.service-dir }}
         run: |
           # Un scan JSON captura vulnerabilidades (--ignore-unfixed) Y secretos en el mismo paso
+          rm -f trivy-report.json
           trivy fs . \
             --scanners vuln,secret \
             --severity CRITICAL,HIGH,MEDIUM \
@@ -295,6 +295,16 @@ jobs:
             --skip-dirs '.git,node_modules,dist' \
             --format json \
             --output trivy-report.json 2>/dev/null || true
+          if ! python3 -c "import json; json.load(open('trivy-report.json'))" 2>/dev/null; then
+            echo "::warning title=Trivy::Trivy no se ejecutó (sin binario o sin informe válido); no hay resultados de SCA ni de secretos."
+            {
+              echo "## 🛡️ SCA — Trivy — ⚠️ Trivy no se ejecutó"
+              echo ""
+              echo "> No hay binario de Trivy o el escaneo no produjo informe. Esto no significa que no haya vulnerabilidades ni secretos."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           CRITICAL=$(python3 -c "
           import json
           d = json.load(open('trivy-report.json'))

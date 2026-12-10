@@ -604,9 +604,11 @@ Los reusables se llaman con `@main`: todo input nuevo tiene un default que manti
 | Input | Default | Reusables | Para qué |
 |---|---|---|---|
 | `sonar-js-maxspace` | `4096` | Node, Angular | `-Dsonar.javascript.node.maxspace` (MB). Con los 2240 MB por defecto de Sonar, algún proyecto abortaba el escaneo. |
-| `sonar-test-exclusions` | Node: `**/*.test.ts,**/*.test.tsx,**/__tests__/**,src/test/**,tests/**` · Angular: `**/*.spec.ts,**/*.test.ts,**/__tests__/**,src/test/**,tests/**` | Node, Angular | Globs de tests. Se **suman** a `coverage-exclusions` (Node) y alimentan `sonar.cpd.exclusions`: los tests llegaron a ser el 91 % de las líneas duplicadas y tumbaban el gate (> 3 %). |
+| `sonar-test-exclusions` | Node: `**/*.test.ts,**/*.test.tsx,**/__tests__/**,src/test/**,tests/**` · Angular: vacío (opt-in) | Node, Angular | Globs de tests. **Node:** se **suman** a `coverage-exclusions` y alimentan `sonar.cpd.exclusions`; es un cambio de comportamiento respecto a antes (los tests llegaron a ser el 91 % de las líneas duplicadas y tumbaban el gate > 3 %). **Angular:** con el default vacío no se pasa ningún `-D` de exclusiones; para activarlo, indicar los globs. |
 
 Sonar no acepta llaves `{a,b}` en los globs: separar con comas (`**/*.test.ts,**/*.test.tsx`).
+
+**Ojo en Node:** un `-D` del reusable gana a `sonar-project.properties` y a la configuración de la UI de Sonar. Quien ya tenga exclusiones propias de duplicación (`sonar.cpd.exclusions`) o de cobertura para los tests debe pasar `sonar-test-exclusions: ''` o sus propios globs, o su configuración dejará de aplicar. En Node `sonar.coverage.exclusions` ya se pasaba antes con `coverage-exclusions`; ahora se le suman los globs de tests, y `sonar.cpd.exclusions` es nuevo.
 
 **Ignorar reglas por proyecto.** Lo que es particular de un proyecto (una regla que no aplica a un fichero concreto) no se resuelve tocando el reusable. Se declara con `sonar.issue.ignore.multicriteria` en el `sonar-project.properties` de la raíz del servicio (`service-dir`), que Sonar lee junto con los `-D` del reusable:
 
@@ -676,9 +678,12 @@ Detalles que conviene saber:
 - Si existe `/.dockerenv` (runner dentro de contenedor, Docker del host), los servicios comparten la red del runner (`--network container:$(hostname)`) y los puertos son los nativos (5432, 6379…); así dos servicios no pueden usar el mismo puerto. Si no, se publican en `127.0.0.1` con puerto aleatorio y se lee con `docker port`.
 - Postgres se espera con `pg_isready -h 127.0.0.1`: por TCP solo responde el servidor definitivo, no el temporal de la inicialización.
 - `concurrency` con `cancel-in-progress: true` por PR; en push/dispatch el grupo lleva `run_id`.
+- Input `concurrency-key` (default `''`): entra en el grupo de concurrency. Si un mismo workflow llama al reusable dos veces (integración y E2E), pasar valores distintos (`concurrency-key: e2e`) para que no se cancelen entre sí.
 - Se necesitan `docker` y `jq` en el runner.
 
 Si necesitas tus propios pasos, usa la acción compuesta: `uses: trycore-co/.github/.github/actions/servicios-efimeros@main` con `mode: up` y, al final, otro paso con `if: always()` y `mode: down`. Acepta los mismos inputs de Postgres, Valkey y servicios opcionales (`postgres-*`, `valkey-image`, `extra-services`, `name-suffix`, `wait-timeout-seconds`).
+
+**Runner en contenedor (DooD).** Si el runner corre dentro de un contenedor con el socket de Docker montado, los servicios comparten su red y usan el puerto nativo (`PGPORT=5432`, `REDIS_PORT=6379`); en el runner directo el puerto es efímero. En ambos casos el host exportado es `127.0.0.1` (Node 18+ resuelve `localhost` a `::1` y los servicios solo escuchan en IPv4). Consecuencia en DooD: dos usos de la acción en el mismo job con el mismo servicio chocan en el puerto, y la acción falla con un error claro (`name-suffix` no lo evita porque el puerto es el mismo). Usar un solo `up` por job, o repartir en jobs distintos.
 
 ### Python: uv y dependencias git privadas — `reusable-pr-check-python.yml`
 

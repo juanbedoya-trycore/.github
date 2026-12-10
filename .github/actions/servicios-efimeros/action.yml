@@ -2,7 +2,8 @@ name: Servicios efímeros
 description: >
   Levanta (up) o elimina (down) contenedores Docker efímeros para tests de integración/E2E: Postgres, Valkey/Redis
   y servicios opcionales. Soporta runners dentro de contenedor (DooD). Exporta PGHOST, PGPORT, DATABASE_URL,
-  REDIS_URL... a GITHUB_ENV. Usar `down` con `if: always()`.
+  REDIS_URL... a GITHUB_ENV. Usar `down` con `if: always()`. En DooD los servicios usan el puerto nativo
+  (5432, 6379...) en la red del runner: un segundo `up` en el mismo job con el mismo servicio falla con error claro.
 
 inputs:
   mode:

@@ -32,7 +32,7 @@ runs:
           [ "$BLOCKING" = "true" ] && exit 1
           exit 0
         fi
-        n="$(python3 -I - <<'PY'
+        if ! n="$(python3 -I - <<'PY'
         import json, os
         sev = {s.strip() for s in os.environ['FAIL_SEVERITY'].split(',') if s.strip()}
         d = json.load(open('trivy-report.json'))
@@ -42,7 +42,13 @@ runs:
             total += sum(1 for s in (r.get('Secrets') or []) if s.get('Severity') in sev)
         print(total)
         PY
-        )"
+        )"; then
+          if [ "$BLOCKING" = "true" ]; then
+            echo "::error title=Trivy::trivy-report.json no es un JSON válido."; exit 1
+          fi
+          echo "::warning title=Trivy::trivy-report.json no es un JSON válido: no se pudo evaluar el gate."
+          exit 0
+        fi
         if [ "$n" = "0" ]; then
           echo "Trivy: sin hallazgos de ${FAIL_SEVERITY} (vulnerabilidades con fix y secretos)."
         elif [ "$BLOCKING" = "true" ]; then

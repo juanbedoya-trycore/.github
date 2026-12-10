@@ -117,11 +117,16 @@ on:
         required: false
         type: number
         default: 30
+      concurrency-key:
+        description: 'Se añade al grupo de concurrency. Si el mismo workflow llama al reusable más de una vez (integración y E2E), pasar un valor distinto en cada llamada para que no se cancelen entre sí.'
+        required: false
+        type: string
+        default: ''
 
 # Un push nuevo al mismo PR cancela la ejecución anterior (ahorra runners on-prem). En push/dispatch el grupo
 # lleva run_id (único): nunca se cancela un merge.
 concurrency:
-  group: integ-${{ github.workflow }}-${{ inputs.working-directory }}-${{ github.event.pull_request.number || github.run_id }}
+  group: integ-${{ github.workflow }}-${{ inputs.working-directory }}-${{ inputs.concurrency-key }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

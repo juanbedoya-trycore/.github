@@ -404,6 +404,7 @@ jobs:
         working-directory: ${{ inputs.service-dir }}
         run: |
           # Un scan JSON captura vulnerabilidades (--ignore-unfixed) Y secretos en el mismo paso
+          rm -f trivy-report.json
           trivy fs . \
             --scanners vuln,secret \
             --severity CRITICAL,HIGH,MEDIUM \
@@ -411,6 +412,16 @@ jobs:
             --skip-dirs '.git,node_modules,dist' \
             --format json \
             --output trivy-report.json 2>/dev/null || true
+          if ! python3 -c "import json; json.load(open('trivy-report.json'))" 2>/dev/null; then
+            echo "::warning title=Trivy::Trivy no se ejecutó (sin binario o sin informe válido); no hay resultados de SCA ni de secretos."
+            {
+              echo "## 🛡️ SCA — Trivy — ⚠️ Trivy no se ejecutó"
+              echo ""
+              echo "> No hay binario de Trivy o el escaneo no produjo informe. Esto no significa que no haya vulnerabilidades ni secretos."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           CRITICAL=$(python3 -c "
           import json
           d = json.load(open('trivy-report.json'))

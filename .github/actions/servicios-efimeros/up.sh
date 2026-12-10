@@ -13,13 +13,20 @@ if [ -f /.dockerenv ]; then
 else
   DOOD=0
 fi
-HOST=localhost
+# 127.0.0.1 y no localhost: Node 18+ resuelve localhost a ::1 y los servicios solo escuchan en IPv4.
+HOST=127.0.0.1
 
 export_env() { echo "$1=$2" >> "$GITHUB_ENV"; }
 
 # start <nombre> <puerto-contenedor> <args docker...> -- <imagen y args>; deja el puerto efectivo en $PORT
 start() {
   local name="$1" cport="$2"; shift 2
+  if [ "$DOOD" = 1 ]; then
+    # En DooD todos los servicios comparten la red del runner y usan el puerto nativo: dos usos en el mismo job chocan.
+    if docker ps -q --filter "name=^${name}$" | grep -q . || (exec 3<>"/dev/tcp/127.0.0.1/${cport}") 2>/dev/null; then
+      echo "::error::El puerto ${cport} (${name}) ya está en uso en la red del runner: hay otro servicio efímero vivo en este job. En modo DooD (runner en contenedor) cada servicio necesita su puerto nativo; no se pueden levantar dos usos de la acción con el mismo servicio en el mismo job."; exit 1
+    fi
+  fi
   docker rm -fv "$name" >/dev/null 2>&1 || true
   if [ "$DOOD" = 1 ]; then
     docker run -d --name "$name" --label "$LABEL" --network "container:${HOST_NAME}" "$@" >/dev/null
@@ -34,7 +41,7 @@ start() {
 # wait_for <nombre> <comando sh dentro del contenedor>
 wait_for() {
   local name="$1" cmd="$2" end=$(( SECONDS + DEADLINE_S ))
-  until docker exec "$name" sh -c "$cmd" >/dev/null 2>&1; do
+  until timeout 10 docker exec "$name" sh -c "$cmd" >/dev/null 2>&1; do
     if ! docker ps -q --filter "name=^${name}$" | grep -q .; then
       echo "::error::El contenedor $name terminó antes de estar listo"; docker logs "$name" 2>&1 | tail -30; exit 1
     fi
