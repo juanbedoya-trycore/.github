@@ -628,6 +628,55 @@ Los reusables no tienen un input para esto: una propiedad `-D` pasada por el reu
 
 Salida de los flags TEMPORAL: en el wrapper, quitar `sonar-quality-gate-continue-on-error: true` y poner `sonar-edition: community`; corregir tests y tipos y quitar `tests-continue-on-error` y `type-check-continue-on-error`. Los tres flags siguen aceptándose, pero emiten `::warning::` mientras estén a `true`. La razón y los límites están en [§16.6.3](BUENAS-PRACTICAS-PIPELINE.md#1663-regla--quality-gate-continue-on-error-nunca-en-el-reusable).
 
+### Integración / E2E con servicios efímeros — `reusable-integration-services.yml`
+
+Para tests que necesitan Postgres, Valkey/Redis u otros servicios y `services:` no basta (ficheros del repo montados, runner on-prem dentro de contenedor, espera activa). El reusable levanta los contenedores, corre el comando de tests y los elimina siempre (`if: always()`).
+
+```yaml
+jobs:
+  integracion:
+    uses: trycore-co/.github/.github/workflows/reusable-integration-services.yml@main
+    permissions:
+      contents: read
+    with:
+      runner: self-hosted
+      setup: python
+      package-manager: uv
+      test-command: uv run pytest -q
+      postgres-init-sql: infra/init-db.sql
+```
+
+| Input | Default | Para qué |
+|---|---|---|
+| `test-command` | (obligatorio) | Comando de tests; ve las variables de conexión ya exportadas |
+| `runner` | `ubuntu-latest` | Label del runner |
+| `runner-group` | `''` | Grupo de runners on-prem; vacío = solo el label |
+| `working-directory` | `.` | Dónde se instala, se resuelve el SQL y se corren los tests |
+| `setup` | `none` | `none`, `node` o `python` |
+| `node-version` / `python-version` | `22` / `3.11` | Versión de la preparación |
+| `package-manager` | `pip` | Con `setup: python`: `pip` o `uv` |
+| `install-command` | `''` | Vacío = `npm ci`, `uv sync --frozen` o `pip install -r requirements.txt` según `setup` |
+| `postgres-image` | `pgvector/pgvector:pg17` | Vacío = sin Postgres |
+| `postgres-user` / `postgres-db` | `ci` / `ci` | Usuario y base (la contraseña es aleatoria por ejecución y va enmascarada) |
+| `postgres-args` | `''` | Argumentos del servidor, p. ej. `-c fsync=off -c max_connections=400` |
+| `postgres-shm-size` | `''` | `--shm-size` de Postgres |
+| `postgres-init-sql` | `''` | SQL que se ejecuta con `ON_ERROR_STOP=1` al estar listo (ruta relativa a `working-directory`) |
+| `valkey-image` | `valkey/valkey:8-alpine` | Vacío = sin Valkey/Redis |
+| `extra-services` | `[]` | JSON: `[{"name","image","port","wait-cmd","env","args"}]`; exporta `<NAME>_HOST` y `<NAME>_PORT` |
+| `wait-timeout-seconds` | `60` | Máximo de espera por servicio; si se agota, el job falla con los logs del contenedor |
+| `timeout-minutes` | `30` | Tope del job |
+
+Variables que recibe el comando de tests: `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `DATABASE_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL`.
+
+Detalles que conviene saber:
+- Los contenedores se llaman `<svc>-<run_id>-<run_attempt>`, se borran antes de crearlos y se etiquetan; la limpieza los busca por etiqueta.
+- Si existe `/.dockerenv` (runner dentro de contenedor, Docker del host), los servicios comparten la red del runner (`--network container:$(hostname)`) y los puertos son los nativos (5432, 6379…); así dos servicios no pueden usar el mismo puerto. Si no, se publican en `127.0.0.1` con puerto aleatorio y se lee con `docker port`.
+- Postgres se espera con `pg_isready -h 127.0.0.1`: por TCP solo responde el servidor definitivo, no el temporal de la inicialización.
+- `concurrency` con `cancel-in-progress: true` por PR; en push/dispatch el grupo lleva `run_id`.
+- Se necesitan `docker` y `jq` en el runner.
+
+Si necesitas tus propios pasos, usa la acción compuesta: `uses: trycore-co/.github/.github/actions/servicios-efimeros@main` con `mode: up` y, al final, otro paso con `if: always()` y `mode: down`. Acepta los mismos inputs de Postgres, Valkey y servicios opcionales (`postgres-*`, `valkey-image`, `extra-services`, `name-suffix`, `wait-timeout-seconds`).
+
 ---
 
 ## Referencia
