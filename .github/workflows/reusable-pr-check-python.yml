@@ -27,6 +27,26 @@ on:
         required: false
         type: string
         default: 'app'
+      package-manager:
+        description: 'pip (default) o uv. Con uv: astral-sh/setup-uv, uv sync --frozen y tests con uv run (requirements-file se ignora).'
+        required: false
+        type: string
+        default: 'pip'
+      uv-version:
+        description: 'Versión de uv que instala setup-uv (fijada; solo con package-manager: uv).'
+        required: false
+        type: string
+        default: '0.13.14'
+      private-deps-repos:
+        description: 'Repos privados de la org (owner/repo, separados por coma o salto de línea) a los que se da lectura con el secret private-deps-token. Vacío = todos los de trycore-co.'
+        required: false
+        type: string
+        default: ''
+      private-deps-required:
+        description: 'true = fallar si falta el secret private-deps-token. Con false, sin secret el paso no hace nada (los PR desde fork no tienen secrets).'
+        required: false
+        type: boolean
+        default: false
       requirements-file:
         description: 'Archivo de dependencias a instalar (ej: requirements.txt o requirements-test.txt)'
         required: false
@@ -70,6 +90,9 @@ on:
     secrets:
       SONAR_TOKEN:
         required: true
+      private-deps-token:
+        description: 'Token de solo lectura para dependencias git privadas de la org (opcional).'
+        required: false
 
 # Cancela la ejecucion ANTERIOR del mismo PR cuando llega un push nuevo (ahorra runners on-prem).
 # Solo aplica a eventos de PR: en push/dispatch el grupo incluye run_id (unico), asi que
@@ -107,8 +130,54 @@ jobs:
           python-version: ${{ inputs.python-version }}
           # Cache de GitHub solo en runners de GitHub: en self-hosted la del gestor ya vive en disco, y subirla
           # (~1.4 GB de npm) colgaba el paso Post hasta el timeout del job (nov-2026).
-          cache: ${{ runner.environment == 'github-hosted' && 'pip' || '' }}
+          cache: ${{ runner.environment == 'github-hosted' && inputs.package-manager == 'pip' && 'pip' || '' }}
           cache-dependency-path: '${{ inputs.service-dir }}/${{ inputs.requirements-file }}'
+
+      - name: Validar package-manager
+        env:
+          PM: ${{ inputs.package-manager }}
+        run: |
+          case "$PM" in pip|uv) ;; *) echo "::error::package-manager debe ser pip o uv (recibido: '$PM')"; exit 1 ;; esac
+
+      - name: Setup uv
+        if: ${{ inputs.has-tests && inputs.package-manager == 'uv' }}
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-glob: '${{ inputs.service-dir }}/uv.lock'
+
+      - name: Acceso a dependencias git privadas
+        if: ${{ inputs.has-tests }}
+        env:
+          PRIVATE_DEPS_TOKEN: ${{ secrets.private-deps-token }}
+          PRIVATE_DEPS_REPOS: ${{ inputs.private-deps-repos }}
+          REQUIRED: ${{ inputs.private-deps-required }}
+        run: |
+          if [ -z "$PRIVATE_DEPS_TOKEN" ]; then
+            if [ "$REQUIRED" = "true" ]; then
+              echo "::error::Falta el secret private-deps-token y private-deps-required=true"
+              exit 1
+            fi
+            echo "Sin private-deps-token: no se configura acceso a repos privados."
+            exit 0
+          fi
+          echo "::add-mask::$PRIVATE_DEPS_TOKEN"
+          # La configuración vive en un fichero temporal del job: no queda en el ~/.gitconfig de un runner self-hosted.
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig-private-deps"
+          : > "$GIT_CONFIG_GLOBAL"
+          chmod 600 "$GIT_CONFIG_GLOBAL"
+          echo "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" >> "$GITHUB_ENV"
+          repos="$(printf '%s' "$PRIVATE_DEPS_REPOS" | tr ',' '\n' | tr -d ' \r' | grep -v '^$' || true)"
+          if [ -z "$repos" ]; then repos="trycore-co/"; fi
+          while IFS= read -r repo; do
+            if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+)?$'; then
+              echo "::error::private-deps-repos: '$repo' no tiene el formato owner/repo"
+              exit 1
+            fi
+            git config --global url."https://x-access-token:${PRIVATE_DEPS_TOKEN}@github.com/${repo}".insteadOf "https://github.com/${repo}"
+          done <<< "$repos"
+          echo "Acceso de lectura configurado para: $(printf '%s' "$repos" | tr '\n' ' ')"
 
       - name: Cache SonarQube
         uses: actions/cache@v4
@@ -120,7 +189,13 @@ jobs:
       - name: Install dependencies
         if: ${{ inputs.has-tests }}
         working-directory: ${{ inputs.service-dir }}
-        run: pip install -r ${{ inputs.requirements-file }}
+        env:
+          PM: ${{ inputs.package-manager }}
+          REQUIREMENTS_FILE: ${{ inputs.requirements-file }}
+        run: |
+          if [ "$PM" = "uv" ]; then uv sync --frozen
+          else pip install -r "$REQUIREMENTS_FILE"
+          fi
 
       - name: Exportar env vars de tests
         if: ${{ inputs.has-tests && inputs.test-env-vars != '' }}
@@ -138,7 +213,9 @@ jobs:
           for dir in $(echo "${{ inputs.cov-dirs }}" | tr ',' ' '); do
             COV_ARGS="$COV_ARGS --cov=$dir"
           done
-          pytest tests/unit/ -v \
+          RUNNER=""
+          if [ "${{ inputs.package-manager }}" = "uv" ]; then RUNNER="uv run"; fi
+          $RUNNER pytest tests/unit/ -v \
             $COV_ARGS \
             --cov-report=xml:coverage.xml \
             --cov-report=term-missing \

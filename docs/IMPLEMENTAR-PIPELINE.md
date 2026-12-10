@@ -655,6 +655,7 @@ jobs:
 | `setup` | `none` | `none`, `node` o `python` |
 | `node-version` / `python-version` | `22` / `3.11` | Versión de la preparación |
 | `package-manager` | `pip` | Con `setup: python`: `pip` o `uv` |
+| `uv-version` | `0.13.14` | Versión de uv (solo con `package-manager: uv`) |
 | `install-command` | `''` | Vacío = `npm ci`, `uv sync --frozen` o `pip install -r requirements.txt` según `setup` |
 | `postgres-image` | `pgvector/pgvector:pg17` | Vacío = sin Postgres |
 | `postgres-user` / `postgres-db` | `ci` / `ci` | Usuario y base (la contraseña es aleatoria por ejecución y va enmascarada) |
@@ -676,6 +677,33 @@ Detalles que conviene saber:
 - Se necesitan `docker` y `jq` en el runner.
 
 Si necesitas tus propios pasos, usa la acción compuesta: `uses: trycore-co/.github/.github/actions/servicios-efimeros@main` con `mode: up` y, al final, otro paso con `if: always()` y `mode: down`. Acepta los mismos inputs de Postgres, Valkey y servicios opcionales (`postgres-*`, `valkey-image`, `extra-services`, `name-suffix`, `wait-timeout-seconds`).
+
+### Python: uv y dependencias git privadas — `reusable-pr-check-python.yml`
+
+| Input / secret | Default | Para qué |
+|---|---|---|
+| `package-manager` | `pip` | `pip` = como hasta ahora. `uv`: `astral-sh/setup-uv`, `uv sync --frozen` y tests con `uv run pytest` (`requirements-file` se ignora; `pytest` y `pytest-cov` deben estar en el grupo de dependencias del proyecto). Otro valor falla el job. |
+| `uv-version` | `0.13.14` | Versión de uv fijada (solo con `uv`) |
+| `private-deps-repos` | `''` | Repos `owner/repo` (coma o salto de línea) a los que se da lectura; vacío = todos los de `trycore-co` |
+| `private-deps-required` | `false` | `true` = falla si falta el secret |
+| secret `private-deps-token` | opcional | Token de solo lectura para esos repos |
+
+Con el secret, el paso escribe `git config --global url."https://x-access-token:<token>@github.com/<repo>".insteadOf "https://github.com/<repo>"` en un fichero temporal del job (`GIT_CONFIG_GLOBAL` apuntando a `$RUNNER_TEMP`), así no queda nada en el `~/.gitconfig` de un runner self-hosted. El token se enmascara y no se imprime. Sin secret el paso no hace nada y no falla (un PR desde fork no recibe secrets); con `private-deps-required: true` falla con un mensaje claro.
+
+```yaml
+jobs:
+  backend:
+    uses: trycore-co/.github/.github/workflows/reusable-pr-check-python.yml@main
+    with:
+      service-dir: .
+      sonar-project-key: Org:servicio
+      sonar-project-name: Servicio
+      package-manager: uv
+      private-deps-repos: trycore-co/libreria-privada
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      private-deps-token: ${{ secrets.TOKEN_LECTURA_DEPS }}
+```
 
 ---
 

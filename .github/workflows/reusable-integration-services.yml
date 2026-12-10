@@ -60,6 +60,11 @@ on:
         required: false
         type: string
         default: 'pip'
+      uv-version:
+        description: 'Versión de uv que instala setup-uv (fijada; solo con package-manager: uv).'
+        required: false
+        type: string
+        default: '0.13.14'
       install-command:
         description: 'Comando de instalación de dependencias. Vacío = npm ci (node), uv sync --frozen (python+uv) o pip install -r requirements.txt (python+pip).'
         required: false
@@ -153,6 +158,8 @@ jobs:
       - name: Setup uv
         if: ${{ inputs.setup == 'python' && inputs.package-manager == 'uv' }}
         uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ inputs.uv-version }}
 
       - name: Instalar dependencias
         if: ${{ inputs.setup != 'none' }}
