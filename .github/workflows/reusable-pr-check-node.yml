@@ -289,8 +289,8 @@ jobs:
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.javascript.node.maxspace=${{ inputs.sonar-js-maxspace }}
             -Dsonar.qualitygate.wait=false
-            -Dsonar.coverage.exclusions=${{ inputs.coverage-exclusions }},${{ inputs.sonar-test-exclusions }}
-            -Dsonar.cpd.exclusions=${{ inputs.sonar-test-exclusions }}
+            -Dsonar.coverage.exclusions=${{ (inputs.coverage-exclusions != '' && inputs.sonar-test-exclusions != '') && format('{0},{1}', inputs.coverage-exclusions, inputs.sonar-test-exclusions) || inputs.coverage-exclusions || inputs.sonar-test-exclusions }}
+            ${{ inputs.sonar-test-exclusions != '' && format('-Dsonar.cpd.exclusions={0}', inputs.sonar-test-exclusions) || '' }}
 
       - name: Resumen SonarQube en Actions
         if: ${{ always() && steps.mode.outputs.sonar == 'true' }}

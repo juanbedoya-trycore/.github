@@ -29,10 +29,10 @@ start() {
   fi
   docker rm -fv "$name" >/dev/null 2>&1 || true
   if [ "$DOOD" = 1 ]; then
-    docker run -d --name "$name" --label "$LABEL" --network "container:${HOST_NAME}" "$@" >/dev/null
+    docker run -d --name "$name" --label "$LABEL" --network "container:${HOST_NAME}" "$@" >/dev/null || { echo "::error::No se pudo arrancar $name (imagen inexistente o inaccesible, o puerto ocupado)"; exit 1; }
     PORT="$cport"
   else
-    docker run -d --name "$name" --label "$LABEL" -p "127.0.0.1::${cport}" "$@" >/dev/null
+    docker run -d --name "$name" --label "$LABEL" -p "127.0.0.1::${cport}" "$@" >/dev/null || { echo "::error::No se pudo arrancar $name (imagen inexistente o inaccesible)"; exit 1; }
     PORT="$(docker port "$name" "${cport}/tcp" | head -1 | sed 's/.*://')"
     if [ -z "$PORT" ]; then echo "::error::No se pudo leer el puerto publicado de $name"; docker logs "$name" 2>&1 | tail -20; exit 1; fi
   fi
