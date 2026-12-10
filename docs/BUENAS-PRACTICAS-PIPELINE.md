@@ -37,7 +37,7 @@ Antes de generar el workflow, responde estas preguntas y sustituye los valores e
 |---|---|---|---|---|
 | Java/Maven | `./mvnw -B test sonar:sonar` | `**/target/surefire-reports/*.xml` | Jacoco (integrado en Maven) | `-Dsonar.coverage.jacoco.xmlReportPaths=target/site/**/jacoco*.xml` |
 | Python/pytest | `pytest tests/unit/ --junitxml=test-results.xml --cov=src --cov-report=xml` | `test-results.xml` | `--cov-report=xml:coverage.xml` | `-Dsonar.python.coverage.reportPaths=coverage.xml` |
-| React/Vitest | `npm run test -- --reporter=junit --outputFile=test-results.xml --coverage --pool=vmForks` | `test-results.xml` | `--coverage` (istanbul, genera `coverage/lcov.info`) | `-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` |
+| React/Vitest | `npm run test -- --reporter=junit --outputFile=test-results.xml --coverage --pool=forks` | `test-results.xml` | `--coverage` (istanbul, genera `coverage/lcov.info`) | `-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` |
 | Angular/Karma | `npm test -- --watch=false --browsers=ChromeHeadless --code-coverage` | `reports/junit.xml` | `--code-coverage` (genera `coverage/lcov.info`) | `-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` |
 
 **Regla de sustitución en templates:**
@@ -949,10 +949,10 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      # --pool=vmForks: evita el segfault (exit 139) de istanbul en runners Linux con jsdom
+      # --pool=forks: evita el segfault (exit 139) de istanbul en runners Linux con jsdom
       # Si un test falla por ambiente CI/jsdom, ver §3.4 para agregar continue-on-error
       - name: Run tests with coverage
-        run: npm run test -- --reporter=verbose --reporter=junit --outputFile=test-results.xml --coverage --pool=vmForks
+        run: npm run test -- --reporter=verbose --reporter=junit --outputFile=test-results.xml --coverage --pool=forks
         continue-on-error: true   # quitar cuando todos los tests pasen limpio en CI
 
       - name: Encabezado Unit Tests en summary
@@ -1094,7 +1094,7 @@ jobs:
 
 ### Notas Vitest/React-específicas
 
-- **`--pool=vmForks`**: Evita el segfault (exit 139) de istanbul en runners Linux con jsdom. Siempre incluirlo cuando se usa coverage en CI. No confundir con `--pool=forks` (diferente, también puede fallar).
+- **`--pool=forks`**: es el pool que usa el reusable de Node. Evita el segfault (exit 139) de istanbul en runners Linux con jsdom y genera `coverage/lcov.info`, que necesita Sonar. `--pool=forks` (el que recomendaba esta guía antes) ejecuta los tests en contextos VM y, con coverage, no dejaba el lcov (commit "use --pool=forks instead of vmForks so coverage/lcov.info is generated"): no usarlo con coverage en CI.
 - **JUnit output en vitest**: Usar `--reporter=verbose --reporter=junit --outputFile=test-results.xml`. El flag `--reporter` se puede repetir para múltiples formatos en paralelo.
 - **lcov.info**: La cobertura queda en `coverage/lcov.info`. SonarQube la lee con `-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info`. El reporter en vite.config.ts debe incluir `'lcov'`.
 - **toHaveStyle en jsdom**: Los tests de estilos CSS con `toHaveStyle` frecuentemente fallan en jsdom/CI pero pasan localmente. Usar `continue-on-error: true` temporal (ver §3.4).
@@ -3607,7 +3607,7 @@ jobs:
             --reporter=junit \
             --outputFile=test-results.xml \
             --coverage \
-            --pool=vmForks
+            --pool=forks
 
       - name: Encabezado Unit Tests en summary
         if: always()

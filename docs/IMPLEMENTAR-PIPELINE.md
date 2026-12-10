@@ -718,6 +718,14 @@ La política de Trycore dice que Trivy es gate de PR; el default sigue siendo in
 
 El análisis de Sonar usa `sonarsource/sonarqube-scan-action@master`, que descarga el escáner por su cuenta: la versión de esa acción no está fijada (pendiente).
 
+### Defaults que conviene conocer
+
+- **Python:** el default de `python-version` del reusable es `3.11` (los ejemplos de las guías usan `3.11` salvo donde se indica otra versión). Cambiarlo a una versión más nueva rompería a los proyectos que no lo pasan; cada proyecto lo fija en su wrapper.
+- **Vitest:** el reusable de Node usa `--pool=forks`; con `--pool=vmForks` no se generaba `coverage/lcov.info`.
+- **`reusable-docs-coverage.yml`:** `code_zones` ya no trae las zonas de un proyecto: es obligatorio en la práctica (vacío = el job falla con un mensaje claro). `doc_zones` mantiene `docs/,openspec/`.
+- **Rust:** la caché de compilación se configura con `cache-root` (default `/srv/github-runners/_cargo-cache`; vacío = sin caché).
+- **Modelos Claude de `docs/plantillas/*.py`:** variable de entorno `AUDIT_MODEL`; default el alias vigente (`claude-sonnet-5-5` en la auditoría programada, `claude-haiku-5-5` en la de merge).
+
 ---
 
 ## Referencia
