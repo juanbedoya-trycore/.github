@@ -309,6 +309,8 @@ jobs:
 
 **Prerequisito:** el `Jenkinsfile` ya debe existir en el repo (si no existe, pedirle a una IA que lo genere siguiendo la [política Jenkins](jenkins-cicd-policy.md)).
 
+**Health check:** el stage de salud compara el estado exacto (`jq -e '.status == "healthy"'`), nunca `contains('healthy')`, que también acepta `"unhealthy"`. Script `wait-healthy.sh` y llamada con `returnStatus` en [§4.1 de la política](jenkins-cicd-policy.md#41-regla-del-health-check-comparar-el-estado-exacto).
+
 ### Paso a paso en la UI de Jenkins
 
 1. Entrar a Jenkins (`http://<servidor>:8013` o la URL de la org)
